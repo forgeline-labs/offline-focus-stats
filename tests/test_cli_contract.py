@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import APP, REPO_ROOT, assert_failure, assert_success, run_cli
+from conftest import APP, REPO_ROOT, assert_failure, assert_success, run_cli, session, write_state
 
 EXPECTED_VERSION = "offline-focus-stats 0.1.0\n"
 
@@ -131,3 +131,65 @@ def test_relative_path_from_other_cwd(tmp_path: Path) -> None:
     assert_success(result)
     assert (tmp_path / "rel.json").exists()
     assert REPO_ROOT.is_dir()
+
+
+@pytest.mark.parametrize(
+    ("args", "exit_code"),
+    [
+        (("bad\nerror: forged",), 2),
+        (("record", "state.json", "--bad\r\nerror: forged"), 2),
+        (("report", "no-such\nerror: forged.json", "--week-start", "2026-01-01"), 3),
+        (("bad\u2028error: forged",), 2),
+        (("bad\x1b[2Kforged",), 2),
+    ],
+    ids=["command-lf", "option-crlf", "path-lf", "command-u2028", "command-escape"],
+)
+def test_control_characters_in_arguments_are_escaped(args, exit_code: int, tmp_path: Path) -> None:
+    result = run_cli(*args, cwd=tmp_path)
+    assert_failure(result, exit_code)
+    assert result.stderr.endswith("\n")
+    assert result.stderr[:-1].isprintable()
+
+
+def assert_stdout_failure(completed: subprocess.CompletedProcess[str]) -> None:
+    assert completed.returncode == 3, completed.stderr
+    assert completed.stderr.startswith("error: cannot write to stdout")
+    assert completed.stderr.count("\n") == 1
+    assert completed.stderr.endswith("\n")
+
+
+@pytest.mark.skipif(not os.path.exists("/dev/full"), reason="requires /dev/full")
+@pytest.mark.parametrize(
+    "args",
+    [
+        ("--help",),
+        ("--version",),
+        ("record", "state.json", "--id", "s2", "--date", "2026-01-02", "--minutes", "30"),
+        ("record", "state.json", "--id", "s1", "--date", "2026-01-01", "--minutes", "25"),
+        ("report", "state.json", "--week-start", "2026-01-01"),
+    ],
+    ids=["help", "version", "record-new", "record-repeat", "report"],
+)
+def test_full_stdout_exits_3_with_one_error_line(args, tmp_path: Path) -> None:
+    write_state(tmp_path / "state.json", {"sessions": [session("s1", "2026-01-01", 25)]})
+    with open("/dev/full", "w") as full:
+        completed = subprocess.run(
+            [sys.executable, str(APP), *args],
+            stdout=full,
+            stderr=subprocess.PIPE,
+            encoding="utf-8",
+            cwd=str(tmp_path),
+            check=False,
+        )
+    assert_stdout_failure(completed)
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX shell redirection")
+def test_closed_stdout_exits_3_with_one_error_line() -> None:
+    completed = subprocess.run(
+        ["sh", "-c", '"$0" "$1" --version >&-', sys.executable, str(APP)],
+        stderr=subprocess.PIPE,
+        encoding="utf-8",
+        check=False,
+    )
+    assert_stdout_failure(completed)

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import pytest
@@ -166,3 +167,17 @@ def run_record(path: Path, session_id: str, date: str, minutes: str):
 
 def run_cli_report(path: Path, week_start: str):
     return run_cli("report", str(path), "--week-start", week_start)
+
+
+def test_minutes_with_thousands_of_leading_zeros_are_accepted(tmp_path: Path) -> None:
+    path = tmp_path / "state.json"
+    result = run_cli("record", str(path), "--id", "s1", "--date", "2026-01-01", "--minutes", "0" * 4301 + "25")
+    assert assert_success(result) == {"recorded": True}
+    assert json.loads(path.read_text(encoding="utf-8"))["sessions"][0]["minutes"] == 25
+
+
+@pytest.mark.parametrize("minutes", ["9" * 4301, "0" * 4301], ids=["4301-nines", "4301-zeros"])
+def test_very_long_out_of_range_minutes_exit_2(minutes: str, tmp_path: Path) -> None:
+    path = tmp_path / "state.json"
+    assert_failure(run_cli("record", str(path), "--id", "s1", "--date", "2026-01-01", "--minutes", minutes), 2)
+    assert not path.exists()

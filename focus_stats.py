@@ -90,9 +90,26 @@ class ConflictError(CliError):
     exit_code = EXIT_CONFLICT
 
 
+def _write_stdout(text: str) -> None:
+    if sys.stdout is None:
+        raise StateError("cannot write to stdout: stream is closed")
+    try:
+        sys.stdout.write(text)
+        sys.stdout.flush()
+    except OSError as exc:
+        # Close now, or the interpreter retries the flush at shutdown and exits 120.
+        with contextlib.suppress(OSError):
+            sys.stdout.close()
+        raise StateError(f"cannot write to stdout: {exc}") from None
+
+
 def _emit(payload: dict[str, Any]) -> None:
-    sys.stdout.write(json.dumps(payload, separators=(",", ":"), ensure_ascii=False) + "\n")
-    sys.stdout.flush()
+    _write_stdout(json.dumps(payload, separators=(",", ":"), ensure_ascii=False) + "\n")
+
+
+def _one_line(message: str) -> str:
+    """Escape non-printable characters so a diagnostic cannot span several lines."""
+    return "".join(char if char.isprintable() else char.encode("unicode_escape").decode("ascii") for char in message)
 
 
 def parse_id(text: str) -> str:
@@ -115,8 +132,9 @@ def parse_date(text: str, label: str = "--date") -> datetime.date:
 def parse_minutes(text: str) -> int:
     if _INT_RE.fullmatch(text) is None:
         raise UsageError("invalid --minutes: expected an integer without sign, decimal point or spaces")
-    value = int(text)
-    if not MIN_MINUTES <= value <= MAX_MINUTES:
+    # Bound the length before int(), which rejects strings longer than 4300 digits.
+    digits = text.lstrip("0") or "0"
+    if len(digits) > len(str(MAX_MINUTES)) or not MIN_MINUTES <= (value := int(digits)) <= MAX_MINUTES:
         raise UsageError(f"invalid --minutes: expected {MIN_MINUTES}..{MAX_MINUTES}")
     return value
 
@@ -129,7 +147,7 @@ def _decode_json(text: str) -> Any:
         result: dict[str, Any] = {}
         for key, value in pairs:
             if key in result:
-                raise ValueError(f"duplicate key {key!r}")
+                raise ValueError("duplicate key in JSON object")
             result[key] = value
         return result
 
@@ -324,12 +342,10 @@ def _run(argv: list[str]) -> int:
     if not argv:
         raise UsageError("missing command (expected 'record' or 'report'); see --help")
     if argv[0] == "--help":
-        sys.stdout.write(HELP_TEXT)
-        sys.stdout.flush()
+        _write_stdout(HELP_TEXT)
         return EXIT_OK
     if argv[0] == "--version":
-        sys.stdout.write(f"{PROGRAM} {VERSION}\n")
-        sys.stdout.flush()
+        _write_stdout(f"{PROGRAM} {VERSION}\n")
         return EXIT_OK
 
     command = argv[0]
@@ -352,6 +368,6 @@ def main(argv: list[str] | None = None) -> int:
     try:
         return _run(argv)
     except CliError as exc:
-        sys.stderr.write(f"error: {exc.message}\n")
+        sys.stderr.write(f"error: {_one_line(exc.message)}\n")
         sys.stderr.flush()
         return exc.exit_code
