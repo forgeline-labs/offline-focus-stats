@@ -90,9 +90,21 @@ class ConflictError(CliError):
     exit_code = EXIT_CONFLICT
 
 
+def _write_stdout(text: str) -> None:
+    if sys.stdout is None:
+        raise StateError("cannot write to stdout: stream is closed")
+    try:
+        sys.stdout.write(text)
+        sys.stdout.flush()
+    except OSError as exc:
+        # Close now, or the interpreter retries the flush at shutdown and exits 120.
+        with contextlib.suppress(OSError):
+            sys.stdout.close()
+        raise StateError(f"cannot write to stdout: {exc}") from None
+
+
 def _emit(payload: dict[str, Any]) -> None:
-    sys.stdout.write(json.dumps(payload, separators=(",", ":"), ensure_ascii=False) + "\n")
-    sys.stdout.flush()
+    _write_stdout(json.dumps(payload, separators=(",", ":"), ensure_ascii=False) + "\n")
 
 
 def _one_line(message: str) -> str:
@@ -330,12 +342,10 @@ def _run(argv: list[str]) -> int:
     if not argv:
         raise UsageError("missing command (expected 'record' or 'report'); see --help")
     if argv[0] == "--help":
-        sys.stdout.write(HELP_TEXT)
-        sys.stdout.flush()
+        _write_stdout(HELP_TEXT)
         return EXIT_OK
     if argv[0] == "--version":
-        sys.stdout.write(f"{PROGRAM} {VERSION}\n")
-        sys.stdout.flush()
+        _write_stdout(f"{PROGRAM} {VERSION}\n")
         return EXIT_OK
 
     command = argv[0]
