@@ -131,3 +131,21 @@ def test_relative_path_from_other_cwd(tmp_path: Path) -> None:
     assert_success(result)
     assert (tmp_path / "rel.json").exists()
     assert REPO_ROOT.is_dir()
+
+
+@pytest.mark.parametrize(
+    ("args", "exit_code"),
+    [
+        (("bad\nerror: forged",), 2),
+        (("record", "state.json", "--bad\r\nerror: forged"), 2),
+        (("report", "no-such\nerror: forged.json", "--week-start", "2026-01-01"), 3),
+        (("bad\u2028error: forged",), 2),
+        (("bad\x1b[2Kforged",), 2),
+    ],
+    ids=["command-lf", "option-crlf", "path-lf", "command-u2028", "command-escape"],
+)
+def test_control_characters_in_arguments_are_escaped(args, exit_code: int, tmp_path: Path) -> None:
+    result = run_cli(*args, cwd=tmp_path)
+    assert_failure(result, exit_code)
+    assert result.stderr.endswith("\n")
+    assert result.stderr[:-1].isprintable()

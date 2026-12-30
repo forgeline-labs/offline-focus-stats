@@ -95,6 +95,11 @@ def _emit(payload: dict[str, Any]) -> None:
     sys.stdout.flush()
 
 
+def _one_line(message: str) -> str:
+    """Escape non-printable characters so a diagnostic cannot span several lines."""
+    return "".join(char if char.isprintable() else char.encode("unicode_escape").decode("ascii") for char in message)
+
+
 def parse_id(text: str) -> str:
     if not _ID_RE.fullmatch(text):
         raise UsageError("invalid --id: expected 1..32 ASCII characters from [A-Za-z0-9_-]")
@@ -353,6 +358,6 @@ def main(argv: list[str] | None = None) -> int:
     try:
         return _run(argv)
     except CliError as exc:
-        sys.stderr.write(f"error: {exc.message}\n")
+        sys.stderr.write(f"error: {_one_line(exc.message)}\n")
         sys.stderr.flush()
         return exc.exit_code
