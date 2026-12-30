@@ -115,8 +115,9 @@ def parse_date(text: str, label: str = "--date") -> datetime.date:
 def parse_minutes(text: str) -> int:
     if _INT_RE.fullmatch(text) is None:
         raise UsageError("invalid --minutes: expected an integer without sign, decimal point or spaces")
-    value = int(text)
-    if not MIN_MINUTES <= value <= MAX_MINUTES:
+    # Bound the length before int(), which rejects strings longer than 4300 digits.
+    digits = text.lstrip("0") or "0"
+    if len(digits) > len(str(MAX_MINUTES)) or not MIN_MINUTES <= (value := int(digits)) <= MAX_MINUTES:
         raise UsageError(f"invalid --minutes: expected {MIN_MINUTES}..{MAX_MINUTES}")
     return value
 
