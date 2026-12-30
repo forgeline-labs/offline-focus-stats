@@ -130,7 +130,7 @@ def _decode_json(text: str) -> Any:
         result: dict[str, Any] = {}
         for key, value in pairs:
             if key in result:
-                raise ValueError(f"duplicate key {key!r}")
+                raise ValueError("duplicate key in JSON object")
             result[key] = value
         return result
 

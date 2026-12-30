@@ -174,3 +174,13 @@ def test_record_sorts_only_into_valid_state(tmp_path: Path) -> None:
     assert assert_success(record(path, "a", "2026-01-01", "10")) == {"recorded": True}
     stored = json.loads(path.read_text(encoding="utf-8"))
     assert stored == {"sessions": [session("a", "2026-01-01", 10), session("b", "2026-01-02", 10)]}
+
+
+def test_duplicate_key_diagnostic_does_not_echo_the_key(tmp_path: Path) -> None:
+    path = tmp_path / "state.json"
+    original = b'{"SECRET-KEY":1,"SECRET-KEY":2}'
+    path.write_bytes(original)
+    result = run_cli("report", str(path), "--week-start", "2026-01-01")
+    assert_failure(result, 3)
+    assert result.stderr == "error: corrupt state file: duplicate key in JSON object\n"
+    assert path.read_bytes() == original
